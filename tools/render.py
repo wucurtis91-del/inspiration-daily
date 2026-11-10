@@ -154,11 +154,31 @@ background-size:0 1px;background-repeat:no-repeat;background-position:0 100%;tra
 footer{margin-top:56px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 footer .past{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px}
 footer .past a{text-decoration:none;border-bottom:1px solid var(--line)}
-@media (max-width:560px){h1{font-size:34px}.body{margin-left:0}.card{padding:16px}}
+.fb{margin:14px 0 0 36px;padding-top:12px;border-top:1px dashed var(--line)}
+.fb .btns{display:flex;flex-wrap:wrap;gap:8px}
+.fb button,.savebar button,.general button{font:inherit;font-size:13px;color:var(--muted);background:transparent;
+border:1px solid var(--line);border-radius:999px;padding:3px 12px;cursor:pointer}
+.fb button[aria-pressed=true][data-v=like]{background:var(--t2bg);color:var(--t2);border-color:var(--t2)}
+.fb button[aria-pressed=true][data-v=dislike]{background:var(--t1bg);color:var(--t1);border-color:var(--t1)}
+textarea.note{display:block;width:100%;margin-top:8px;min-height:2.6em;resize:vertical;font:inherit;font-size:14px;
+color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+textarea.note:focus{outline:2px solid var(--faint);outline-offset:1px}
+.brain textarea.note{background:var(--paper)}
+.general{margin-top:40px;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.general h2{font-family:"Songti SC","STSong",Georgia,serif;font-size:22px;margin:0 0 4px}
+.general p{margin:0;color:var(--muted);font-size:14px}
+.general .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px}
+.general button.save,.savebar button{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.status{font-size:13px;color:var(--muted)}
+.savebar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:none;align-items:center;gap:12px;
+background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:8px 10px 8px 18px;
+box-shadow:0 6px 24px rgba(0,0,0,.12);font-size:14px;max-width:calc(100% - 32px)}
+.savebar.show{display:flex}
+@media (max-width:560px){h1{font-size:34px}.body{margin-left:0}.fb{margin-left:0}.card{padding:16px}}
 """
 
 
-def render(picks, counts, past_links, generated_at):
+def render(picks, counts, past_links, generated_at, page):
     day = dt.date.fromisoformat(picks["date"])
     daily = picks.get("kind", "daily") == "daily"
     name_cn, name_en = ("灵感日报", "INSPIRATION DAILY") if daily else ("灵感加餐", "INSPIRATION EXTRA")
@@ -199,6 +219,11 @@ def render(picks, counts, past_links, generated_at):
     {''.join(extra)}
     <p class="idea"><span class="lbl">灵感点</span>{esc(it['inspiration'])}</p>
   </div>
+  <div class="fb" data-key="item-{i}">
+    <div class="btns"><button type="button" data-v="like" aria-pressed="false">有意思</button>
+    <button type="button" data-v="dislike" aria-pressed="false">这类别推了</button></div>
+    <textarea class="note" rows="1" placeholder="想说点什么（可选）"></textarea>
+  </div>
 </article>""")
         name, sub = TIERS[t]
         sections.append(f"""
@@ -216,6 +241,9 @@ def render(picks, counts, past_links, generated_at):
   <h2>{esc(b['title'])}</h2>
   <p>{esc(b['body'])}</p>
   {uses_html}
+  <div class="fb" data-key="brainstorm" style="margin-left:0">
+    <textarea class="note" rows="2" placeholder="对这个脑洞的想法：想做吗、怎么改、还能拼什么"></textarea>
+  </div>
 </div>""" if b.get("title") and b.get("body") else ""
 
     src_counts = "，".join(f"{k} {v.split('/')[0]}" for k, v in counts_by_source.items()) \
@@ -238,12 +266,89 @@ def render(picks, counts, past_links, generated_at):
 </header>
 {''.join(sections)}
 {brain}
+{feedback_html(picks, page)}
 <footer>
   <div>生成于 {generated_at}。{('候选来源：' + src_counts + '。') if src_counts else ''}兴趣是按你的 AI 记忆整理的，放在「兴趣档案.md」；想调整直接改，或者跟 AI 说一声。</div>
   {('<div class="past">往期：' + past + '</div>') if past else ''}
 </footer>
 </div></body></html>
 """
+
+
+FEEDBACK_JS = r"""
+(function(){
+  var meta = JSON.parse(document.getElementById('fb-meta').textContent);
+  var KEY = 'inspiration-daily-feedback:' + meta.page;
+  var state = {}, dirty = false;
+  try { state = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { state = {}; }
+  var saved = state._saved || '';
+  var bar = document.querySelector('.savebar'), status = document.querySelector('.general .status');
+  function count(){ var n = 0; for (var k in state) if (k[0] !== '_' && (state[k].vote || (state[k].note || '').trim())) n++; return n; }
+  function show(){
+    var n = count();
+    bar.classList.toggle('show', dirty && n > 0);
+    bar.querySelector('span').textContent = '写了 ' + n + ' 条反馈，还没保存';
+    status.textContent = dirty ? (n ? '有改动还没保存' : '') : (saved ? '已保存（' + saved + '），下次生成日报时会读到' : '');
+  }
+  function persist(){ dirty = true; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} show(); }
+  document.querySelectorAll('[data-key]').forEach(function(box){
+    var k = box.getAttribute('data-key'); var st = state[k] = state[k] || {};
+    var ta = box.querySelector('textarea');
+    if (ta) { ta.value = st.note || ''; ta.addEventListener('input', function(){ st.note = ta.value; persist(); }); }
+    box.querySelectorAll('button[data-v]').forEach(function(btn){
+      var v = btn.getAttribute('data-v');
+      btn.setAttribute('aria-pressed', st.vote === v ? 'true' : 'false');
+      btn.addEventListener('click', function(){
+        st.vote = st.vote === v ? '' : v;
+        box.querySelectorAll('button[data-v]').forEach(function(b){ b.setAttribute('aria-pressed', st.vote === b.getAttribute('data-v') ? 'true' : 'false'); });
+        persist();
+      });
+    });
+  });
+  function save(){
+    var out = {format: 'inspiration-daily-feedback/1', page: meta.page, date: meta.date,
+               saved_at: new Date().toISOString(), items: [], brainstorm: null, general: ''};
+    meta.items.forEach(function(it){
+      var st = state['item-' + it.n] || {};
+      if (st.vote || (st.note || '').trim()) out.items.push(Object.assign({}, it, {vote: st.vote || '', note: (st.note || '').trim()}));
+    });
+    var b = state.brainstorm || {};
+    if ((b.note || '').trim()) out.brainstorm = {title: meta.brainstorm, note: b.note.trim()};
+    out.general = ((state.general || {}).note || '').trim();
+    var blob = new Blob([JSON.stringify(out, null, 1)], {type: 'application/json'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = '灵感日报反馈-' + meta.page + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+    dirty = false; saved = new Date().toLocaleString('zh-CN', {hour12: false});
+    state._saved = saved; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    show();
+  }
+  document.querySelectorAll('button.save').forEach(function(b){ b.addEventListener('click', save); });
+  window.addEventListener('beforeunload', function(e){ if (dirty && count()) { e.preventDefault(); e.returnValue = ''; } });
+  show();
+})();
+"""
+
+
+def feedback_html(picks, page):
+    meta = {"page": page, "date": picks["date"],
+            "brainstorm": (picks.get("brainstorm") or {}).get("title", ""),
+            "items": [{"n": i, "title": it["title"], "url": it["url"], "tier": it["tier"],
+                       "domain": it["domain"]} for i, it in enumerate(picks["items"], 1)]}
+    data = json.dumps(meta, ensure_ascii=False).replace("</", "<\\/")
+    return f"""<div class="general">
+  <h2>反馈</h2>
+  <p>每条下面可以点「有意思」或「这类别推了」，也可以写几句；这里写整体的想法，比如想多看什么、少看什么。
+  写的内容会先暂存在浏览器里，点「保存反馈」会存成一个文件（默认在「下载」文件夹），下次生成日报时 AI 会读到并记进兴趣档案。</p>
+  <div class="fb" data-key="general" style="margin-left:0;border-top:0;padding-top:0">
+    <textarea class="note" rows="3" placeholder="整体反馈（可选）"></textarea>
+  </div>
+  <div class="row"><button type="button" class="save">保存反馈</button><span class="status"></span></div>
+</div>
+<div class="savebar" role="status"><span></span><button type="button" class="save">保存反馈</button></div>
+<script type="application/json" id="fb-meta">{data}</script>
+<script>{FEEDBACK_JS}</script>"""
 
 
 def page_label(page):
@@ -302,10 +407,10 @@ def main():
 
     out = os.path.join(ARCHIVE, f"{page}.html")
     with open(out, "w", encoding="utf-8") as f:
-        f.write(render(picks, counts, [(page_label(p), f"{p}.html") for p in others], now))
+        f.write(render(picks, counts, [(page_label(p), f"{p}.html") for p in others], now, page))
     if daily:
         with open(LATEST, "w", encoding="utf-8") as f:
-            f.write(render(picks, counts, [(page_label(p), f"往期/{p}.html") for p in others], now))
+            f.write(render(picks, counts, [(page_label(p), f"往期/{p}.html") for p in others], now, page))
     if not daily:
         picks["page"] = page  # 存档里记下页名，以后按这份重跑还落在同一页
     with open(os.path.join(DATA, f"picks-{page}.json"), "w", encoding="utf-8") as f:
