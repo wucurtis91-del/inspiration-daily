@@ -4,7 +4,9 @@
 用法：python3 feedback.py [--home 资料夹] [--inbox 目录1,目录2] [--peek]
 
 日报页面上点「保存反馈」会下载一个 `灵感日报反馈-<页名>.json`（Chrome、Safari 默认存到「下载」）。
-这个脚本在「下载」、桌面、资料夹本身和 `--inbox` 给的目录里找这些文件，
+装了本机反馈服务（`feedback_server.py --install`）的话，页面会自动把反馈存到
+`~/Library/Application Support/inspiration-daily/feedback-inbox/`，不用下载。
+这个脚本在那个目录、「下载」、桌面、资料夹本身和 `--inbox` 给的目录里找这些文件，
 同一页存了好几次的只取最新的一份，把内容打印出来给 AI 看，
 再把文件挪进 `.data/feedback/`，这样下次不会重复读。`--peek` 只打印，不挪文件。
 
@@ -30,7 +32,9 @@ TIERS = {1: "密切相关", 2: "有一点相关", 3: "新领域"}
 
 
 def inboxes():
-    dirs = ["~/Downloads", "~/Desktop", ROOT] + [d for d in (arg("--inbox") or "").split(",") if d]
+    # 最前面是本机反馈服务（feedback_server.py）自动存的地方，后面是手动「保存反馈」下载的地方
+    dirs = ["~/Library/Application Support/inspiration-daily/feedback-inbox",
+            "~/Downloads", "~/Desktop", ROOT] + [d for d in (arg("--inbox") or "").split(",") if d]
     seen = []
     for d in dirs:
         d = os.path.realpath(os.path.expanduser(d))
@@ -75,9 +79,14 @@ def main():
         b = d.get("brainstorm")
         if b and b.get("note"):
             print(f"- 今日脑洞「{b.get('title')}」\n  写的：{b['note']}")
+        p = d.get("pulse")
+        if p and (p.get("vote") or p.get("note")):
+            vote = {"like": "有意思", "dislike": "这个话题别看了"}.get(p.get("vote"), "")
+            print(f"- 30 天风向「{p.get('label')}」（话题 {p.get('topic')}）"
+                  + (f"\n  评价：{vote}" if vote else "") + (f"\n  写的：{p['note']}" if p.get("note") else ""))
         if d.get("general"):
             print(f"- 整体反馈：{d['general']}")
-        if not (d.get("items") or (b and b.get("note")) or d.get("general")):
+        if not (d.get("items") or (b and b.get("note")) or d.get("general") or p):
             print("- （文件是空的）")
     for f, e in bad:
         print(f"⚠ 读不了 {f}：{e}")

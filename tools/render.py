@@ -14,7 +14,17 @@ picks.json 格式：
      "heat": "★754", "what": "它是什么", "background": "（新领域必填）领域背景",
      "inspiration": "灵感点", "discussion": "（可选）讨论页链接"}
   ],
-  "brainstorm": {"title": "...", "body": "...", "uses": [2, 7]}
+  "brainstorm": {"title": "...", "body": "...", "uses": [2, 7]},
+  "pulse": {                  （可选：30 天风向，用 last30days 查一个话题最近 30 天的讨论）
+    "topic": "Home Assistant Zigbee", （实际拿去查的话题）
+    "label": "智能家居的 Zigbee",    （页面上显示的中文名）
+    "why": "为什么今天看这个，一句",
+    "summary": "这 30 天大家主要在聊什么，一两句",
+    "points": [{"text": "要点", "url": "原帖链接", "source": "Reddit r/homeassistant"}],  （2–6 条）
+    "quote": {"text": "一句原话或译文", "who": "谁说的", "url": "链接"},   （可选）
+    "coverage": "Reddit 14 帖 · HN 6 · YouTube 3",
+    "gaps": "（可选）哪些来源这次没查到或没查"
+  }
 }
 tier：1 = 密切相关，2 = 有一点相关，3 = 新领域。
 日报：10–20 条，三档按 30/30/40 分，brainstorm 必填；更新「最新日报.html」并存进「往期」。
@@ -99,6 +109,22 @@ def validate(picks, seen, page):
     b = picks.get("brainstorm") or {}
     if daily and not (b.get("title") and b.get("body")):
         errs.append("缺 brainstorm（今日脑洞）的 title 或 body")
+    p = picks.get("pulse")
+    if p:
+        for k in ("topic", "label", "summary", "coverage"):
+            if not p.get(k):
+                errs.append(f"pulse（30 天风向）缺 {k}")
+        points = p.get("points") or []
+        if not 2 <= len(points) <= 6:
+            errs.append(f"pulse 要点 {len(points)} 条，应在 2 到 6 之间")
+        for i, pt in enumerate(points, 1):
+            if not pt.get("text"):
+                errs.append(f"pulse 第 {i} 个要点缺 text")
+            if not str(pt.get("url", "")).startswith(("http://", "https://")):
+                errs.append(f"pulse 第 {i} 个要点缺原帖链接 url")
+        q = p.get("quote")
+        if q and not (q.get("text") and str(q.get("url", "")).startswith("http")):
+            errs.append("pulse 的 quote 要有 text 和 url，没有就别填")
     return errs, warns
 
 
@@ -151,6 +177,17 @@ background-size:0 1px;background-repeat:no-repeat;background-position:0 100%;tra
 .brain .kicker{margin-bottom:4px}
 .brain h2{font-family:"Songti SC","STSong",Georgia,serif;font-size:24px;margin:0 0 8px}
 .brain .uses{font-size:13px;color:var(--muted);margin-top:10px}
+.pulse{margin-top:52px;background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--t2);
+border-radius:16px;padding:22px 24px}
+.pulse h2{font-family:"Songti SC","STSong",Georgia,serif;font-size:24px;margin:2px 0 4px}
+.pulse .why{color:var(--muted);font-size:14px;margin:0 0 10px}
+.pulse ol{margin:12px 0 0;padding-left:1.4em}
+.pulse li{margin:8px 0}
+.pulse li .src{font-size:12px;color:var(--faint);margin-left:6px;white-space:nowrap}
+.pulse blockquote{margin:14px 0 0;padding:8px 14px;border-left:3px solid var(--line);color:var(--muted)}
+.pulse blockquote cite{display:block;font-size:12px;font-style:normal;margin-top:4px}
+.pulse .cov{font-size:12px;color:var(--faint);margin-top:12px}
+.pulse .fb{margin-left:0}
 footer{margin-top:56px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
 footer .past{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px}
 footer .past a{text-decoration:none;border-bottom:1px solid var(--line)}
@@ -265,6 +302,7 @@ def render(picks, counts, past_links, generated_at, page):
   <div class="legend">{legend}</div>
 </header>
 {''.join(sections)}
+{pulse_html(picks.get("pulse"))}
 {brain}
 {feedback_html(picks, page)}
 <footer>
@@ -275,6 +313,34 @@ def render(picks, counts, past_links, generated_at, page):
 """
 
 
+def pulse_html(p):
+    """30 天风向：last30days 查到的某个话题最近 30 天的讨论。没有就不显示。"""
+    if not p:
+        return ""
+    points = "".join(
+        f'<li><a href="{esc(pt["url"])}">{esc(pt["text"])}</a>'
+        + (f'<span class="src">{esc(pt["source"])}</span>' if pt.get("source") else "") + "</li>"
+        for pt in p.get("points") or [])
+    q = p.get("quote") or {}
+    quote = (f'<blockquote>{esc(q["text"])}<cite><a href="{esc(q["url"])}">{esc(q.get("who") or "原帖")}</a>'
+             f'</cite></blockquote>') if q.get("text") and q.get("url") else ""
+    cov = "最近 30 天 · " + esc(p.get("coverage")) + (f"。{esc(p['gaps'])}" if p.get("gaps") else "")
+    return f"""<div class="pulse">
+  <div class="kicker">30 天风向</div>
+  <h2>{esc(p['label'])}</h2>
+  {f'<p class="why">{esc(p["why"])}</p>' if p.get("why") else ''}
+  <p>{esc(p['summary'])}</p>
+  <ol>{points}</ol>
+  {quote}
+  <div class="cov">{cov}</div>
+  <div class="fb" data-key="pulse">
+    <div class="btns"><button type="button" data-v="like" aria-pressed="false">有意思</button>
+    <button type="button" data-v="dislike" aria-pressed="false">这个话题别看了</button></div>
+    <textarea class="note" rows="1" placeholder="想追哪个话题、这块有没有用（可选）"></textarea>
+  </div>
+</div>"""
+
+
 FEEDBACK_JS = r"""
 (function(){
   var meta = JSON.parse(document.getElementById('fb-meta').textContent);
@@ -282,15 +348,30 @@ FEEDBACK_JS = r"""
   var state = {}, dirty = false;
   try { state = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { state = {}; }
   var saved = state._saved || '';
+  var auto = false, timer = null, rev = 0;  // auto：本机的反馈服务收到了，不用下载文件
   var bar = document.querySelector('.savebar'), status = document.querySelector('.general .status');
   function count(){ var n = 0; for (var k in state) if (k[0] !== '_' && (state[k].vote || (state[k].note || '').trim())) n++; return n; }
   function show(){
     var n = count();
-    bar.classList.toggle('show', dirty && n > 0);
+    bar.classList.toggle('show', dirty && n > 0 && !auto);
     bar.querySelector('span').textContent = '写了 ' + n + ' 条反馈，还没保存';
-    status.textContent = dirty ? (n ? '有改动还没保存' : '') : (saved ? '已保存（' + saved + '），下次生成日报时会读到' : '');
+    status.textContent = dirty ? (n && !auto ? '有改动还没保存' : '') : (saved ? (auto ? '已自动存好（' : '已保存（') + saved + '），下次生成日报时会读到' : '');
+    document.querySelectorAll('button.save').forEach(function(b){ b.style.display = auto ? 'none' : ''; });
   }
-  function persist(){ dirty = true; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} show(); }
+  function persist(){ dirty = true; rev++; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} show(); clearTimeout(timer); timer = setTimeout(send, 700); }
+  function markSaved(){
+    dirty = false; saved = new Date().toLocaleString('zh-CN', {hour12: false});
+    state._saved = saved; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    show();
+  }
+  function send(){
+    if (!meta.endpoint || !window.fetch) return;
+    var r0 = rev, body = JSON.stringify(Object.assign(collect(), {token: meta.token}));
+    fetch(meta.endpoint, {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: body, keepalive: true})
+      .then(function(r){ return r.ok ? r.json() : Promise.reject(); })
+      .then(function(){ auto = true; if (r0 === rev) markSaved(); else show(); })
+      .catch(function(){ auto = false; show(); });
+  }
   document.querySelectorAll('[data-key]').forEach(function(box){
     var k = box.getAttribute('data-key'); var st = state[k] = state[k] || {};
     var ta = box.querySelector('textarea');
@@ -305,7 +386,7 @@ FEEDBACK_JS = r"""
       });
     });
   });
-  function save(){
+  function collect(){
     var out = {format: 'inspiration-daily-feedback/1', page: meta.page, date: meta.date,
                saved_at: new Date().toISOString(), items: [], brainstorm: null, general: ''};
     meta.items.forEach(function(it){
@@ -314,19 +395,26 @@ FEEDBACK_JS = r"""
     });
     var b = state.brainstorm || {};
     if ((b.note || '').trim()) out.brainstorm = {title: meta.brainstorm, note: b.note.trim()};
+    var p = state.pulse || {};
+    if (meta.pulse && (p.vote || (p.note || '').trim()))
+      out.pulse = Object.assign({}, meta.pulse, {vote: p.vote || '', note: (p.note || '').trim()});
     out.general = ((state.general || {}).note || '').trim();
+    return out;
+  }
+  function save(){
+    var out = collect();
     var blob = new Blob([JSON.stringify(out, null, 1)], {type: 'application/json'});
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = '灵感日报反馈-' + meta.page + '.json';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
-    dirty = false; saved = new Date().toLocaleString('zh-CN', {hour12: false});
-    state._saved = saved; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-    show();
+    markSaved();
   }
   document.querySelectorAll('button.save').forEach(function(b){ b.addEventListener('click', save); });
-  window.addEventListener('beforeunload', function(e){ if (dirty && count()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function(e){ if (dirty && count() && !auto) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('pagehide', function(){ if (dirty && auto) { clearTimeout(timer); send(); } });
   show();
+  if (dirty || (count() && !saved)) send(); else if (meta.endpoint && window.fetch) fetch(meta.endpoint).then(function(r){ if (r.ok) { auto = true; show(); } }).catch(function(){});
 })();
 """
 
@@ -336,11 +424,20 @@ def feedback_html(picks, page):
             "brainstorm": (picks.get("brainstorm") or {}).get("title", ""),
             "items": [{"n": i, "title": it["title"], "url": it["url"], "tier": it["tier"],
                        "domain": it["domain"]} for i, it in enumerate(picks["items"], 1)]}
+    if picks.get("pulse"):
+        meta["pulse"] = {"topic": picks["pulse"].get("topic", ""), "label": picks["pulse"].get("label", "")}
+    try:  # 本机有反馈服务（feedback_server.py 生成过口令）才让页面自动发
+        import feedback_server as fs
+        if os.path.exists(fs.TOKEN_FILE):
+            meta["endpoint"] = f"http://127.0.0.1:{fs.PORT}/feedback"
+            meta["token"] = open(fs.TOKEN_FILE).read().strip()
+    except (ImportError, OSError):
+        pass
     data = json.dumps(meta, ensure_ascii=False).replace("</", "<\\/")
     return f"""<div class="general">
   <h2>反馈</h2>
-  <p>每条下面可以点「有意思」或「这类别推了」，也可以写几句；这里写整体的想法，比如想多看什么、少看什么。
-  写的内容会先暂存在浏览器里，点「保存反馈」会存成一个文件（默认在「下载」文件夹），下次生成日报时 AI 会读到并记进兴趣档案。</p>
+  <p>每条下面（还有 30 天风向）可以点「有意思」或「别推了」，也可以写几句；这里写整体的想法，比如想多看什么、少看什么。
+  点完、写完会自动存好，下次生成日报时 AI 会读到并记进兴趣档案。如果这里出现「保存反馈」按钮，说明自动保存没连上，点它会存成一个文件（默认在「下载」文件夹），AI 同样读得到。</p>
   <div class="fb" data-key="general" style="margin-left:0;border-top:0;padding-top:0">
     <textarea class="note" rows="3" placeholder="整体反馈（可选）"></textarea>
   </div>

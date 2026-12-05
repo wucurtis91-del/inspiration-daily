@@ -263,6 +263,19 @@ def hackaday():
     return items
 
 
+def recent_pulse_topics(today, days=14):
+    """最近几天日报的「30 天风向」看过哪些话题：[(日期, 中文名（话题）)]，新的在前。"""
+    out = []
+    for f in os.listdir(DATA) if os.path.isdir(DATA) else []:
+        m = re.match(r"picks-(\d{4}-\d{2}-\d{2})\.json$", f)
+        if not m or not 0 < (today - dt.date.fromisoformat(m.group(1))).days <= days:
+            continue
+        p = load_json(os.path.join(DATA, f), {}).get("pulse") or {}
+        if p.get("topic"):
+            out.append((m.group(1), f"{p.get('label') or p['topic']}（{p['topic']}）"))
+    return sorted(out, reverse=True)
+
+
 def main():
     today = dt.date.fromisoformat(arg("--date") or dt.date.today().isoformat())
     extra = "--extra" in sys.argv
@@ -311,6 +324,7 @@ def main():
     recent_far = sorted({v.get("domain", "") for v in seen.values()
                          if v.get("tier") == 3 and v.get("domain")
                          and 0 < (today - dt.date.fromisoformat(v["date"])).days <= 7})
+    recent_pulse = recent_pulse_topics(today)
     out = {
         "date": today.isoformat(),
         "weekday": today.isoweekday(),
@@ -318,6 +332,7 @@ def main():
         "counts": counts,
         "errors": errors,
         "recent_far_domains": recent_far,
+        "recent_pulse_topics": recent_pulse,
         "seen_total": len(seen),
         "candidates": pool,
     }
@@ -332,6 +347,8 @@ def main():
         print(f"  今日搜索词 {tier}: {', '.join(ws)}")
     if recent_far:
         print(f"  最近 7 天新领域已用过：{', '.join(recent_far)}")
+    if recent_pulse:
+        print("  最近 14 天 30 天风向已看过：" + "；".join(f"{d} {t}" for d, t in recent_pulse))
     for e in errors:
         print(f"  ⚠ {e}")
     # 旧候选文件只留 14 天
