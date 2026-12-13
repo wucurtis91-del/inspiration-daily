@@ -465,6 +465,21 @@ def page_label(page):
     return f"{x.month}月{x.day}日" + (" " + page[11:] if len(page) > 10 else "")
 
 
+def verify_writer(profile, picks):
+    """Optional local editorial preference. This validates attribution, not identity."""
+    rule = re.search(r'(?m)^- 正文作者[：:][ \t]*(.+)$', profile)
+    if not rule:
+        return
+    allowed = {name.strip().casefold() for name in re.split('[,，、]', rule[1]) if name.strip()}
+    receipt = picks.get('editor') or {}
+    if not isinstance(receipt, dict):
+        raise ValueError('正文作者记录不完整')
+    target = str(receipt.get('target') or '').casefold()
+    model = str(receipt.get('model') or '').casefold()
+    if not target or not any(key in allowed for key in (target, target + '/' + model)):
+        raise ValueError('正文作者与兴趣档案不符，请由指定作者完成后再发布。内部选题不能代替正文。')
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
@@ -477,6 +492,8 @@ def main():
     root = Path(args.home).expanduser().resolve()
     data, archive = root / '.data', root / '往期'
     day = dt.date.fromisoformat(picks['date'])
+    if picks.get('kind') == 'plan':
+        raise ValueError('这是内部选题，需要由正文作者写成日报')
     if picks.get('kind', 'daily') not in ('daily', 'extra') or not isinstance(picks.get('items'), list):
         raise ValueError('kind 需为 daily / extra，items 需为数组')
     daily = picks.get('kind', 'daily') == 'daily'
@@ -484,6 +501,7 @@ def main():
         raise ValueError('日期须为 YYYY-MM-DD')
     edition = picks.get('version') == 2
     profile = read(root / '兴趣档案.md', '')
+    verify_writer(profile, picks)
     page = str(day)
     if daily and edition:
         page = daily_page(data, page)

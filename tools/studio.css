@@ -50,7 +50,13 @@ h2{font-size:clamp(28px,2.68vw,39px)}
 .btns{flex-wrap:wrap;gap:5px 8px}
 .btns button,.light,.rail button,.tabs button,.ctrl button,.options button,.move,.trace button{font-size:14px;padding:6px 12px;border-radius:8px;color:var(--muted);border:1px solid var(--line);background:var(--white)}
 .btns button{border-color:transparent;background:none;padding:6px 9px}
-.btns button:first-child{border-color:var(--line)}
+.vote-info{font-size:14px;margin-top:3px}
+.vote-info summary{padding:6px 9px;width:fit-content;cursor:pointer;color:var(--muted);font-size:14px}
+.vote-info[open] summary{color:var(--blue)}
+.vote-info p{margin:2px 9px;color:var(--muted)}
+.vote-info dl{margin:9px 0 0;padding:15px;display:grid;gap:8px 16px;grid-template-columns:max-content minmax(0,1fr);border-radius:12px;background:var(--faint)}
+.vote-info dd{margin:0}
+.vote-info dt{font-weight:600;color:var(--blue)}
 .btns button:hover,.rail button:hover,.tools button:first-child:hover,.ctrl button:hover,.options button:hover,.light:hover{color:var(--blue);background:var(--pale)}
 .btns button[aria-pressed=true],.tabs button[aria-pressed=true],.options button[aria-pressed=true],.trace button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .btns .addnote{margin-left:auto}

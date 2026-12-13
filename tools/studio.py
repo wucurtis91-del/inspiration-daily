@@ -48,13 +48,19 @@ def page(picks, label, past, hist, prefix, portable, pulse, feedback):
     # Current terms have priority over older, incidental substring matches.
     matcher = re.compile('|'.join(map(re.escape, sorted(list(ids)[:today_count], key=len, reverse=True))))
 
-    def marked(value):
+    def marked(value, instruction=False):
         parts, cursor = [], 0
         for m in matcher.finditer(value):
+            # A quoted control name in an instruction points to a real widget.
+            if instruction and m.start() > 0 and value[m.start()-1] == '「' and value[m.end():m.end()+1] == '」':
+                continue
             parts.append(esc(value[cursor:m.start()]))
             parts.append(f'<button class="word" data-term="{ids[m[0]]}" aria-haspopup="dialog">{esc(m[0])}</button>')
             cursor = m.end()
         return ''.join(parts) + esc(value[cursor:])
+
+    guide = load(hist.data / '反馈说明.json', {})
+    guide = guide if isinstance(guide, dict) else {}
 
     def project(n, it):
         terms = ''.join(f'<button class="term" data-term="{ids[t["zh"]]}" aria-haspopup="dialog">'
@@ -63,12 +69,19 @@ def page(picks, label, past, hist, prefix, portable, pulse, feedback):
         tag = {1: '熟悉的方向', 2: '相邻领域', 3: '跨界发现'}[it['tier']]
         lab = it.get('lab')
         demo = (f'<div class="lab {esc(lab["kind"])}" data-lab="{n-1}">'
-                f'<p class="instruction">{marked(lab["instruction"])}</p>'
+                f'<p class="instruction">{marked(lab["instruction"], instruction=True)}</p>'
                 '<div class="mount"></div></div>') if lab else ''
         votes = [('try','想试'),('tried','用上了'),('like','有意思'),('known','已掌握'),
                  ('repeat','太像了'),('dislike','这类别推了')]
-        controls = ''.join(f'<button data-v="{vote}" aria-pressed="false">{title}</button>'
-                           for vote, title in votes)
+        def vote_control(vote, title):
+            hint = f' title="{esc(guide[vote])}"' if guide.get(vote) else ''
+            return f'<button data-v="{vote}" aria-pressed="false"{hint}>{title}</button>'
+        controls = ''.join(vote_control(*v) for v in votes)
+        help_text = ''
+        if guide.get('title') and all(guide.get(v) for v, _ in votes):
+            descriptions = ''.join(f'<dt>{title}</dt><dd>{esc(guide[v])}</dd>' for v, title in votes)
+            help_text = (f'<details class="vote-info"><summary>{esc(guide["title"])}</summary>'
+                         f'<p>{esc(guide.get("note"))}</p><dl>{descriptions}</dl></details>')
         proof = link(it['proof'], '查看依据') if it['proof'] != it['url'] else ''
         headline = 'h1' if n == 1 else 'h2'
         background = f'<p>{marked(it["background"])}</p>' if it.get('background') else ''
@@ -96,6 +109,7 @@ def page(picks, label, past, hist, prefix, portable, pulse, feedback):
  <div class="fb" data-key="item-{n}">
    <div class="btns">{controls}<button class="addnote" aria-expanded="false">写一句</button></div>
    <textarea hidden class="note" rows="2" aria-label="对{esc(it['project'])}的反馈" placeholder="这个点子让你想到了什么？"></textarea>
+   {help_text}
  </div>
 </article>"""
 

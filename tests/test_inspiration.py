@@ -264,6 +264,65 @@ class TestDaily(unittest.TestCase):
         with self.assertRaises(ValueError):
             editor.packet(brief)
 
+    def test_select_without_copy(self):
+        brief = dict(date=self.page, candidates=[dict(i,facts='verified') for i in self.p['items']])
+        text = editor.packet(brief, True)
+        self.assertIn('内部选题', text)
+        self.assertNotIn('目标标题', text)
+        self.assertNotIn('请用示例概念', text)
+        pick = dict(index=2, concept='a', lab='order', evidence='b', check='c', risk='d',
+                    url='https://unverified.invalid', title='unused', terms=['not allowed'])
+        plan = dict(date=self.page, kind='plan', picks=[pick], items=['not allowed'])
+        receipt = dict(target='checker', model='test', ok=True, answer=json.dumps(plan))
+        result = editor.answer(dict(answers=[receipt]),brief,True)
+        self.assertEqual(result['planner']['target'], 'checker')
+        self.assertEqual(result['picks'][0]['url'], brief['candidates'][1]['url'])
+        self.assertNotIn('title',result['picks'][0])
+        self.assertNotIn('items',result)
+        self.assertNotIn('editor',result)
+        self.p=result
+        self.assertIn('内部选题',self.script(ok=False))
+        self.assertFalse((self.home/'最新日报.html').exists())
+
+    def test_reject_unusable_plan(self):
+        brief = dict(date=self.page, candidates=[self.it],last_labs=['wait'])
+        pick = dict(index=1, concept='a', lab='order', evidence='b', check='c', risk='d')
+        for entries in [[],[pick,pick],[dict(pick,index=True)],[dict(pick,index=2)],
+                        [dict(pick,lab='wait')],[dict(pick,lab='none')],[dict(pick,risk='')]]:
+            with self.assertRaises(ValueError):
+                editor.parse_plan(dict(date=self.page,kind='plan',picks=entries),brief,{})
+
+    def test_writer_preference_only_on_configured_profiles(self):
+        self.script('--dry-run')
+        (self.home/'兴趣档案.md').write_text('- 正文作者：writer-a，writer-b/model-b\n')
+        for value in [None, 'string', {'target':'checker'}, {'target':'writer-b','model':'other'}]:
+            self.p['editor']=value
+            self.assertIn('正文作者',self.script('--dry-run',ok=False))
+        self.p['editor']=dict(target='writer-a',mode='host')
+        self.p['planner']=dict(target='checker')
+        self.script('--dry-run')
+        self.p['editor']=dict(target='writer-b',model='model-b')
+        self.script()
+        self.assertTrue((self.home/'最新日报.html').is_file())
+        self.assertNotIn('writer-b',(self.home/'最新日报.html').read_text())
+
+    def test_quoted_widget_label_does_not_open_glossary(self):
+        self.it['lab']['instruction']='点「示例概念1」后看看示例概念2。'
+        self.script()
+        body=(self.home/'最新日报.html').read_text()
+        self.assertIn('点「示例概念1」后看看<button class="word" data-term="1"',body)
+
+    def test_vote_explanations_are_optional_and_escaped(self):
+        self.script()
+        self.assertNotIn('<details class="vote-info">',(self.home/'最新日报.html').read_text())
+        labels = {k:'<b>提示</b>' for k in ['like','known','try','tried','repeat','dislike']}
+        d.dump(self.data/'反馈说明.json',dict(labels,title='帮助',note='操作提示'))
+        self.script()
+        body=(self.home/'最新日报.html').read_text()
+        self.assertEqual(body.count('<details class="vote-info">'),3)
+        self.assertEqual(body.count('<dd>&lt;b&gt;提示&lt;/b&gt;</dd>'),18)
+        self.assertNotIn('<b>提示</b>',body)
+
     def test_rotation(self):
         with patch.object(fetch,'QUERY_LOG',str(self.data/'log.json')):
             words={'close':['alpha','beta','gamma','delta','epsilon','zeta']}
