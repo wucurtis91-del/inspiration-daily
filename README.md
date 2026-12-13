@@ -1,85 +1,49 @@
-# 灵感日报 · inspiration-daily
+# 灵感日报
 
-每天早上给你挑 10 个最近有意思的项目，按你自己的兴趣分三档：**30% 跟你正在做的事密切相关，30% 有一点相关，40% 是你从没碰过的领域**。每一条都先读过 README 或原页面再写，最后做成一个本地 HTML 页面，加上一段摘要。
+用一份能操作的本地网页发现值得试的项目，记住描述现象的词，写出 AI 能执行、自己能验收的需求。
 
-A Claude Code / Codex skill that builds a daily "inspiration report": 10–20 recent projects from GitHub Trending, Show HN, Product Hunt, Hugging Face and Hackaday, split 30 / 30 / 40 into closely related, somewhat related, and brand-new fields. Your interests are worked out from your own AI memory, not hard-coded. Every pick is checked against its README or page before it is written up. The output is a local HTML page (in Chinese) plus a short summary.
+每天默认挑 3 个项目。打开页面先试一个小实验，再点划线词看中英文解释、例子、易混点和可复制的要求。至少留一个位置给从未深挖过的领域。资料不足就少选。
 
-## 它做什么
+An offline-first discovery journal for Claude Code, Codex and compatible skill hosts. Try a small interactive experiment, open a bilingual glossary, and take away a concrete prompt with acceptance criteria. Articles and the interface are in Chinese.
 
-- **兴趣从你的记忆里来。** 第一次用时，它读你的 Claude / Codex 记忆和近三周的会话标题，整理出一份兴趣档案：正在做的项目、密切相关、有一点相关、新领域，以及每档要搜的 GitHub topic。之后每 7 天自动刷新一次。档案就是一个 Markdown 文件，你随时可以改。
-- **五个来源**：GitHub（Trending、最近两周新建的高星仓库、按你的兴趣轮换搜的 topic）、Show HN、Product Hunt、Hugging Face 热门、Hackaday。项目开不开源都行。
-- **逐条核实。** 入选的每一条都要先读过 README 或原页面，只写读到的内容。
-- **每条写三件事**：它是什么；新领域多一句领域背景；你能从里面借走什么。最后再把两三条拼成一个「今日脑洞」。
-- **不重复。** 推过的都会记下来，不会隔几天又出现。
-- **在页面上直接反馈。** 每条下面可以点「有意思」或「这类别推了」，也可以写几句；今日脑洞和页面底部也能写。点「保存反馈」会存成一个小文件（默认在「下载」），下次生成日报时会自动读进兴趣档案。
-- **30 天风向（可选）。** 装了 [last30days](https://github.com/mvanhorn/last30days-skill) skill 的话，每期再挑一个你正在做的话题，查过去 30 天 Reddit、Hacker News、YouTube 等地方大家在聊什么，写成三五个带原帖链接的要点。只用它的免费来源，不读浏览器 Cookie；没装就自动跳过。
-- **加餐、反馈、回看。** 「再来几条」「专门找点 X 的」会单独出一页；「这个有意思」「这类别推了」会写进兴趣档案；「之前推过的那个 X 叫什么」会去往期记录里查。
+## 如何使用
 
-## 安装
+把本仓库放到宿主的 skills/inspiration-daily，再说「来一期灵感日报」。已安装时直接更新原目录，个人资料与技能代码分开放。
 
-Claude Code：
-
-```bash
+```sh
 git clone https://github.com/wucurtis91-del/inspiration-daily ~/.claude/skills/inspiration-daily
+# Codex 用户将目标目录换为 ~/.codex/skills/inspiration-daily
 ```
 
-Codex：
+依赖 Python 3.9 或更高版本，只用标准库。推荐已登录的 GitHub CLI 以减少匿名搜索限额。网页需要启用 JavaScript。反馈服务、last30days 和跨客户端编辑均可选。获取项目和生成当天的内容需要网络与宿主模型，保存后的实验和查词可离线使用。
 
-```bash
-git clone https://github.com/wucurtis91-del/inspiration-daily ~/.codex/skills/inspiration-daily
+- **先玩一遍**。拖动变量看效果、删掉无关步骤、试不同的资源分配，或者亲手排列顺序。七种互动只接收数据，拒绝执行模型提供的脚本。
+- **查词**。点术语或按 `/`，输入中英文、日常说法或用途。点「怎么跟 AI 说」，复制包含操作与验收条件的表达。每日生成时合并以往探索版词条。
+- **留下真正有用的东西**。选「想试」会放进清单，「用上了」表示已经实践。选「已掌握」「太像了」会延长冷却。「这类别推了」停止推荐具体方向。无需回答每日问卷。
+- **反馈**。本地接收服务启用后自动保存，也可以按页面提示下载反馈文件。用 `python3 tools/feedback_server.py --status` 检查。macOS 可自行选择 --install 或 --uninstall。服务只监听本机。旧版服务升级后需重新启动才会传递撤销全部选择的空快照。
+- **再来几条**。加餐单独存档。想复用往期方法时直接问「之前那个能形容某种行为的词是什么」。可选「30 天风向」仍用 [last30days](https://github.com/mvanhorn/last30days-skill) 的免费来源，默认收起。
+
+## 为什么今天会看到这些
+
+兴趣来自当前用户的档案、主动反馈和获准使用的记忆。主题词按最长未搜时间轮换。GitHub、Show HN、Product Hunt、Hugging Face 和 Hackaday 之外，还从 The Pudding、Public Domain Review、FlowingData、Colossal、Quanta、ESA 和 Raspberry Pi 的公开订阅寻找线索。小作品与新发布有机会进入短名单。原站需要逐项核实，报道仅作入口。
+
+按规范化网址、仓库名、官网、别名核查旧项目。主概念冷却 60 天，辅助词 30 天，用途 14 天，具体领域 7 天。近两期主互动类型不重复。旧数据没有的标签由编辑结合原文复查。同义词表、相似文本检查都属于启发式规则，无法识别所有改名、改写和跨站镜像。
+
+## 数据和维护
+
+默认目录为 `~/Desktop/灵感日报`，可用 `INSPIRATION_DAILY_HOME` 或 `--home` 更改。每次更新会写「最新日报.html」、往期存档和 .data 中的历史文件。旧日报和加餐保留。个人偏好放在「兴趣档案.md」，可选 .data/词库.json 支持自定义词条，格式见 [SKILL.md](SKILL.md) 和 [探索版数据结构](references/edition.md)。
+
+```sh
+python3 tools/feedback.py --peek
+python3 tools/fetch.py
+python3 tools/render.py draft.json --dry-run
+python3 tools/render.py draft.json --preview preview.html
+python3 tools/render.py draft.json
+python3 -m unittest discover -s tests -v
 ```
 
-也可以直接跟 Claude Code 或 Codex 说「帮我从 GitHub 安装 wucurtis91-del/inspiration-daily」。
+日常由宿主按 SKILL.md 完成采集、选题、核实、试写和发布。若已使用定时任务，只需让原任务读取最新的 SKILL.md。可选 tools/editor.py 在用户授权后通过 cross-ai 把匿名主题与公开证据交给另一家模型，返回稿件需要本机宿主复核，不能直接发布。
 
-需要 Python 3.9+，只用标准库。建议装好并登录 [GitHub CLI](https://cli.github.com/)（`gh`）；没有 gh 会退回匿名接口，只是搜索次数限额低一些。
-
-## 用法
-
-装好后直接说：
-
-- 「来一期灵感日报」
-- 「再来 5 条」「专门找点 FPGA 方向的」
-- 「第 3 条有意思」「AI agent 类的别推了」「多来点生物方向的」
-- 「重新看看我的兴趣」
-- 「之前推过的那个做 SDR 的叫什么」
-
-**每天自动跑**：在 Claude 桌面 App 里建一个每天早上的定时任务，提示词写：
-
-```
-用灵感日报 skill（inspiration-daily）生成今天的灵感日报。先完整读 SKILL.md，按「每日日报」流程做。这是定时任务，不要打开浏览器，不要停下来等人回答。
-```
-
-到点时如果 App 没开、或者电脑在睡眠，这次会等你下次打开 App 时再补跑。
-
-## 文件放在哪
-
-资料夹默认是 `~/Desktop/灵感日报`，可以用环境变量 `INSPIRATION_DAILY_HOME` 改到别处：
-
-```
-灵感日报/
-├── 最新日报.html      每天覆盖成最新一期
-├── 往期/              每期日报和加餐按日期存档
-├── 兴趣档案.md        按你的记忆整理，可以手改
-└── .data/             已推过清单、候选、每期挑选结果
-```
-
-skill 自己的文件：
-
-```
-inspiration-daily/
-├── SKILL.md           流程和规则（给 AI 看）
-└── tools/
-    ├── interests.py   读记忆，打印兴趣线索
-    ├── fetch.py       抓候选，去掉推过的
-    └── render.py      检查条目，生成页面，记下已推过
-```
-
-## 隐私
-
-- 读记忆时，看起来涉及健康、财务、证件、住址、联系方式、感情、聊天记录的条目整条跳过。
-- 兴趣档案和页面里只写主题和项目，不写任何人的名字。
-- 记忆和会话只在你自己电脑上读，不会上传到任何地方。网络请求只用来抓上面那五个公开来源。
-
-## 许可证
+不要把用户档案、历史、反馈、原始会话或服务口令提交到仓库。正常页面可能包含反馈服务口令，仅留本机。--preview 不带口令、个人历史与过往清单，仍包含本期正文和自定义词库，对外分享前请检查内容。互动不会记录阅读、试听或滑动轨迹。
 
 [MIT](LICENSE)

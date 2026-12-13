@@ -3,7 +3,7 @@
 
 用法：python3 render.py <picks.json> [--home 资料夹] [--dry-run]
 
-picks.json 格式：
+探索版 version=2 见 references/edition.md。以下兼容旧版和加餐：
 {
   "date": "2026-10-28",
   "kind": "daily",            （日报 daily，默认；加餐 extra）
@@ -29,14 +29,18 @@ picks.json 格式：
 tier：1 = 密切相关，2 = 有一点相关，3 = 新领域。
 日报：10–20 条，三档按 30/30/40 分，brainstorm 必填；更新「最新日报.html」并存进「往期」。
 加餐：1–20 条，三档不限，brainstorm 可选；只存进「往期/<日期>-加餐N.html」，不动最新日报。
---dry-run 只检查、生成页面，不写「已推过」清单。
+--dry-run 只检查，不发布。--preview 文件名 在指定位置生成独立示例，不写档案或反馈口令。
 """
 import datetime as dt
 import html
 import json
 import os
 import sys
-import urllib.parse
+import re
+from pathlib import Path
+from discovery import (History, daily_page, dump, load, norm_url, read, save,
+                       validate_edition)
+import studio
 
 
 
@@ -60,23 +64,21 @@ WEEKDAYS = "一二三四五六日"
 counts_by_source = {}  # 各来源候选数，main() 从 candidates 文件读进来
 
 
-def norm_url(url):
-    p = urllib.parse.urlsplit(url.strip())
-    return f"{p.scheme}://{p.netloc.lower()}{p.path.rstrip('/')}"
-
-
 def expected_split(n):
     t1 = int(n * 0.3 + 0.5)
     return t1, t1, n - 2 * t1
 
 
-def validate(picks, seen, page):
+def validate(picks, seen, page, hist=None):
     errs, warns = [], []
     day = dt.date.fromisoformat(picks["date"])
     daily = picks.get("kind", "daily") == "daily"
     items = picks.get("items") or []
     n = len(items)
-    if daily:
+    edition = picks.get("version") == 2
+    if edition:
+        errs.extend(validate_edition(picks, hist or History(DATA, day, page, seen=seen)))
+    elif daily:
         if not 10 <= n <= 20:
             errs.append(f"条目数 {n}，日报应在 10 到 20 之间")
         want = 20 if day.isoweekday() >= 6 else 10
@@ -97,6 +99,8 @@ def validate(picks, seen, page):
         if it.get("tier") == 3 and not it.get("background"):
             errs.append(f"第 {i} 条是新领域，缺 background")
         key = norm_url(it.get("url", ""))
+        if not key or (it.get("discussion") and not norm_url(it["discussion"])):
+            errs.append(f"第 {i} 条链接无效")
         if key in urls:
             errs.append(f"第 {i} 条和前面重复：{it.get('url')}")
         urls.add(key)
@@ -107,8 +111,11 @@ def validate(picks, seen, page):
     if len(set(far)) < len(far):
         warns.append("新领域里有重复的领域，最好每条换一个")
     b = picks.get("brainstorm") or {}
-    if daily and not (b.get("title") and b.get("body")):
+    if daily and not edition and not (b.get("title") and b.get("body")):
         errs.append("缺 brainstorm（今日脑洞）的 title 或 body")
+    if b and (not b.get('body') or not b.get('title') or
+              any(type(n) is not int or n < 1 or n > len(items) for n in b.get('uses', []))):
+        errs.append('脑洞缺标题、正文或引用了错误的编号')
     p = picks.get("pulse")
     if p:
         for k in ("topic", "label", "summary", "coverage"):
@@ -120,10 +127,10 @@ def validate(picks, seen, page):
         for i, pt in enumerate(points, 1):
             if not pt.get("text"):
                 errs.append(f"pulse 第 {i} 个要点缺 text")
-            if not str(pt.get("url", "")).startswith(("http://", "https://")):
+            if not norm_url(pt.get("url")):
                 errs.append(f"pulse 第 {i} 个要点缺原帖链接 url")
         q = p.get("quote")
-        if q and not (q.get("text") and str(q.get("url", "")).startswith("http")):
+        if q and not (q.get("text") and norm_url(q.get("url"))):
             errs.append("pulse 的 quote 要有 text 和 url，没有就别填")
     return errs, warns
 
@@ -347,23 +354,28 @@ FEEDBACK_JS = r"""
   var KEY = 'inspiration-daily-feedback:' + meta.page;
   var state = {}, dirty = false;
   try { state = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { state = {}; }
+  if (state._ids && JSON.stringify(state._ids) !== JSON.stringify(meta.items.map(function(x){return x.url;}))) state = {};
+  state._ids = meta.items.map(function(x){return x.url;});
   var saved = state._saved || '';
+  dirty = !!state._dirty;
   var auto = false, timer = null, rev = 0;  // auto：本机的反馈服务收到了，不用下载文件
   var bar = document.querySelector('.savebar'), status = document.querySelector('.general .status');
   function count(){ var n = 0; for (var k in state) if (k[0] !== '_' && (state[k].vote || (state[k].note || '').trim())) n++; return n; }
   function show(){
+    window.dispatchEvent(new CustomEvent('inspiration-state', {detail: state}));
     var n = count();
-    bar.classList.toggle('show', dirty && n > 0 && !auto);
-    bar.querySelector('span').textContent = '写了 ' + n + ' 条反馈，还没保存';
+    bar.classList.toggle('show', dirty && !auto);
+    bar.querySelector('span').textContent = n ? '写了 ' + n + ' 条反馈，还没保存' : '反馈已撤销，尚未保存';
     status.textContent = dirty ? (n && !auto ? '有改动还没保存' : '') : (saved ? (auto ? '已自动存好（' : '已保存（') + saved + '），下次生成日报时会读到' : '');
     document.querySelectorAll('button.save').forEach(function(b){ b.style.display = auto ? 'none' : ''; });
   }
-  function persist(){ dirty = true; rev++; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} show(); clearTimeout(timer); timer = setTimeout(send, 700); }
+  function persist(){ dirty = true; state._dirty = true; rev++; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} show(); clearTimeout(timer); timer = setTimeout(send, 700); }
   function markSaved(){
-    dirty = false; saved = new Date().toLocaleString('zh-CN', {hour12: false});
+    dirty = false; state._dirty = false; saved = new Date().toLocaleString('zh-CN', {hour12: false});
     state._saved = saved; try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
     show();
   }
+  window.addEventListener("inspiration-read", show);
   function send(){
     if (!meta.endpoint || !window.fetch) return;
     var r0 = rev, body = JSON.stringify(Object.assign(collect(), {token: meta.token}));
@@ -411,15 +423,15 @@ FEEDBACK_JS = r"""
     markSaved();
   }
   document.querySelectorAll('button.save').forEach(function(b){ b.addEventListener('click', save); });
-  window.addEventListener('beforeunload', function(e){ if (dirty && count() && !auto) { e.preventDefault(); e.returnValue = ''; } });
-  window.addEventListener('pagehide', function(){ if (dirty && auto) { clearTimeout(timer); send(); } });
+  window.addEventListener('beforeunload', function(e){ if (dirty && !auto) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('pagehide', function(){ if (dirty) { clearTimeout(timer); send(); } });
   show();
   if (dirty || (count() && !saved)) send(); else if (meta.endpoint && window.fetch) fetch(meta.endpoint).then(function(r){ if (r.ok) { auto = true; show(); } }).catch(function(){});
 })();
 """
 
 
-def feedback_html(picks, page):
+def feedback_html(picks, page, portable=False):
     meta = {"page": page, "date": picks["date"],
             "brainstorm": (picks.get("brainstorm") or {}).get("title", ""),
             "items": [{"n": i, "title": it["title"], "url": it["url"], "tier": it["tier"],
@@ -428,16 +440,15 @@ def feedback_html(picks, page):
         meta["pulse"] = {"topic": picks["pulse"].get("topic", ""), "label": picks["pulse"].get("label", "")}
     try:  # 本机有反馈服务（feedback_server.py 生成过口令）才让页面自动发
         import feedback_server as fs
-        if os.path.exists(fs.TOKEN_FILE):
+        if not portable and os.path.exists(fs.TOKEN_FILE):
             meta["endpoint"] = f"http://127.0.0.1:{fs.PORT}/feedback"
-            meta["token"] = open(fs.TOKEN_FILE).read().strip()
+            meta["token"] = read(fs.TOKEN_FILE).strip()
     except (ImportError, OSError):
         pass
     data = json.dumps(meta, ensure_ascii=False).replace("</", "<\\/")
     return f"""<div class="general">
-  <h2>反馈</h2>
-  <p>每条下面（还有 30 天风向）可以点「有意思」或「别推了」，也可以写几句；这里写整体的想法，比如想多看什么、少看什么。
-  点完、写完会自动存好，下次生成日报时 AI 会读到并记进兴趣档案。如果这里出现「保存反馈」按钮，说明自动保存没连上，点它会存成一个文件（默认在「下载」文件夹），AI 同样读得到。</p>
+  <h2>明天想换个方向吗？</h2>
+  <p>只记录主动点选和留言。连上本机服务后自动保存。若出现「保存反馈」，点一次下载，下期会读取。</p>
   <div class="fb" data-key="general" style="margin-left:0;border-top:0;padding-top:0">
     <textarea class="note" rows="3" placeholder="整体反馈（可选）"></textarea>
   </div>
@@ -455,79 +466,102 @@ def page_label(page):
 
 
 def main():
-    args = [a for i, a in enumerate(sys.argv[1:], 1)
-            if not a.startswith("--") and sys.argv[i - 1] != "--home"]
-    if not args:
-        print(__doc__)
-        sys.exit(2)
-    dry = "--dry-run" in sys.argv
-    picks = json.load(open(args[0], encoding="utf-8"))
-    try:
-        day = dt.date.fromisoformat(picks.get("date", "")).isoformat()
-    except ValueError:
-        print("✗ date 不是 YYYY-MM-DD")
-        sys.exit(1)
-    daily = picks.get("kind", "daily") == "daily"
-    os.makedirs(ARCHIVE, exist_ok=True)
-    if daily:
-        page = day
-    else:
-        page = picks.get("page")
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('file')
+    parser.add_argument('--home', default=ROOT)
+    parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--preview', metavar='FILE')
+    args = parser.parse_args()
+    picks = load(args.file)
+    root = Path(args.home).expanduser().resolve()
+    data, archive = root / '.data', root / '往期'
+    day = dt.date.fromisoformat(picks['date'])
+    if picks.get('kind', 'daily') not in ('daily', 'extra') or not isinstance(picks.get('items'), list):
+        raise ValueError('kind 需为 daily / extra，items 需为数组')
+    daily = picks.get('kind', 'daily') == 'daily'
+    if day.isoformat() != picks['date']:
+        raise ValueError('日期须为 YYYY-MM-DD')
+    edition = picks.get('version') == 2
+    profile = read(root / '兴趣档案.md', '')
+    page = str(day)
+    if daily and edition:
+        page = daily_page(data, page)
+    elif daily and '日报模式：探索版' in profile and not (args.dry_run or args.preview):
+        raise ValueError('当前档案启用探索版，日报需要 version=2。旧日报可用 --preview 查看')
+    elif not daily:
+        page = picks.get('page')
         if not page:
             n = 1
-            while os.path.exists(os.path.join(ARCHIVE, f"{day}-加餐{'' if n == 1 else n}.html")):
+            while (archive / f"{day}-加餐{'' if n == 1 else n}.html").exists():
                 n += 1
             page = f"{day}-加餐{'' if n == 1 else n}"
-    try:
-        seen = json.load(open(SEEN, encoding="utf-8"))
-    except (OSError, ValueError):
-        seen = {}
-
-    errs, warns = validate(picks, seen, page)
+        if not re.fullmatch(str(day) + r'-加餐\d*', page):
+            raise ValueError('加餐页名无效')
+    seen = load(data / 'seen.json', {})
+    hist = History(data, day, page, profile, seen)
+    errs, warns = validate(picks, seen, page, hist)
+    if not edition and not (data / ('picks-' + page + '.json')).exists():
+        for it in picks['items']:
+            old = hist.duplicate(it)
+            if old:
+                errs.append(f"项目已在 {old} 出现：{it.get('title')}")
     for w in warns:
         print(f"⚠ {w}")
     if errs:
-        for e in errs:
-            print(f"✗ {e}")
-        print("没有生成页面，改好 picks 再跑。")
-        sys.exit(1)
+        raise ValueError('\n✗ '.join(errs))
 
-    cand = os.path.join(DATA, f"candidates-{day}{'' if daily else '-extra'}.json")
-    if os.path.exists(cand):
-        counts_by_source.update(json.load(open(cand, encoding="utf-8")).get("counts", {}))
-
-    items = picks["items"]
-    counts = tuple(sum(1 for it in items if it["tier"] == t) for t in (1, 2, 3))
-    pages = sorted({f[:-5] for f in os.listdir(ARCHIVE) if f.endswith(".html")}, reverse=True)
-    others = [p for p in pages if p != page][:14]
+    cand = data / f"candidates-{day}{'' if daily else '-extra'}.json"
+    counts_by_source.update(load(cand, {}).get("counts", {}))
+    items = picks['items']
+    counts = tuple(sum(it['tier'] == t for it in items) for t in (1, 2, 3))
+    pages = sorted((p.stem for p in archive.glob('*.html')
+                    if re.fullmatch(r'\d{4}-\d{2}-\d{2}(-加餐\d*|-探索)?', p.stem) and p.stem != page),
+                   reverse=True)[:14]
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
 
-    out = os.path.join(ARCHIVE, f"{page}.html")
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(render(picks, counts, [(page_label(p), f"{p}.html") for p in others], now, page))
-    if daily:
-        with open(LATEST, "w", encoding="utf-8") as f:
-            f.write(render(picks, counts, [(page_label(p), f"往期/{p}.html") for p in others], now, page))
+    def build(prefix='', portable=False):
+        past = [] if portable else [(page_label(p), prefix + p + '.html') for p in pages]
+        if edition:
+            return studio.page(picks, page, past, hist, prefix, portable,
+                               pulse_html(picks.get('pulse')), feedback_html(picks, page, portable))
+        result = render(picks, counts, past, now, page)
+        if portable:
+            result = result.replace(feedback_html(picks, page), feedback_html(picks, page, True))
+        return result
+
+    if args.preview:
+        dest = Path(args.preview).resolve()
+        if dest == root / '最新日报.html' or data in dest.parents or archive in dest.parents:
+            raise ValueError('预览不能覆盖正式页面或存档')
+        save(dest, build(portable=True))
+        print('离线预览：', dest)
+        return
+    out = archive / (page + '.html')
+    latest = root / '最新日报.html'
+    html_page = build()
+    html_latest = build('往期/') if daily else None
+    if args.dry_run:
+        print('已通过，未写入：', page)
+        return
     if not daily:
-        picks["page"] = page  # 存档里记下页名，以后按这份重跑还落在同一页
-    with open(os.path.join(DATA, f"picks-{page}.json"), "w", encoding="utf-8") as f:
-        json.dump(picks, f, ensure_ascii=False, indent=1)
-
-    if not dry:
-        for it in items:
-            seen[norm_url(it["url"])] = {"date": day, "page": page, "title": it["title"],
-                                         "tier": it["tier"], "domain": it["domain"]}
-        os.makedirs(DATA, exist_ok=True)
-        with open(SEEN, "w", encoding="utf-8") as f:
-            json.dump(seen, f, ensure_ascii=False, indent=1)
-
+        picks['page'] = page
+    for it in items:
+        seen[norm_url(it['url'])] = {k: it[k] for k in ('title', 'tier', 'domain', 'project', 'aliases') if k in it}
+        seen[norm_url(it['url'])].update(date=str(day), page=page)
+    save(out, html_page)
+    dump(data / ('picks-' + page + '.json'), picks)
+    dump(data / 'seen.json', seen)
     if daily:
-        print(f"页面：{LATEST}")
-    print(f"存档：{out}")
-    print(f"页名：{page}")
-    print(f"三档：密切相关 {counts[0]} / 有一点相关 {counts[1]} / 新领域 {counts[2]}")
-    print("已推过清单：" + ("未写入（--dry-run）" if dry else f"共 {len(seen)} 条"))
+        save(latest, html_latest)
+        print('页面：', latest)
+    print('存档：', out)
+    print('页名：', page)
+    print('已推过清单：', len(seen), '条')
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, KeyError, AttributeError, ValueError, TypeError) as e:
+        sys.exit(f'✗ {e}')

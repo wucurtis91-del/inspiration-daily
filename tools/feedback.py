@@ -27,7 +27,8 @@ ROOT = os.path.expanduser(arg("--home") or os.environ.get("INSPIRATION_DAILY_HOM
                           or "~/Desktop/灵感日报")
 DONE = os.path.join(ROOT, ".data", "feedback")
 PATTERN = "灵感日报反馈-*.json"
-VOTES = {"like": "有意思", "dislike": "这类别推了"}
+VOTES = {"like": "有意思", "dislike": "这类别推了", "known": "已经会了",
+         "repeat": "太像了，减少这类用途", "try": "想试，保留在想试清单", "tried": "用上了"}
 TIERS = {1: "密切相关", 2: "有一点相关", 3: "新领域"}
 
 
@@ -56,7 +57,7 @@ def main():
     for f in files:
         try:
             d = json.load(open(f, encoding="utf-8"))
-            if d.get("format") != "inspiration-daily-feedback/1" or not d.get("page"):
+            if not isinstance(d, dict) or d.get("format") != "inspiration-daily-feedback/1" or not d.get("page"):
                 raise ValueError("格式不对")
         except (OSError, ValueError) as e:
             bad.append((f, str(e)))

@@ -47,11 +47,6 @@ def token():
     return t
 
 
-def is_empty(d):
-    b = d.get("brainstorm") or {}
-    return not (d.get("items") or b.get("note") or d.get("general") or d.get("pulse"))
-
-
 class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode()
@@ -79,20 +74,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not 0 < n <= MAX_BODY:
                 return self.reply(413, {"ok": False, "error": "size"})
             d = json.loads(self.rfile.read(n).decode("utf-8"))
+            if not isinstance(d, dict):
+                return self.reply(400, {"ok": False, "error": "format"})
             if not secrets.compare_digest(str(d.pop("token", "")), token()):
                 return self.reply(403, {"ok": False, "error": "token"})
             page = str(d.get("page", ""))
             if d.get("format") != "inspiration-daily-feedback/1" or not re.fullmatch(r"[\w\-]{1,60}", page):
                 return self.reply(400, {"ok": False, "error": "format"})
             path = os.path.join(INBOX, f"灵感日报反馈-{page}.json")
-            if is_empty(d):  # 全部取消了：不留空文件
-                if os.path.exists(path):
-                    os.remove(path)
-            else:
-                tmp = path + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(d, f, ensure_ascii=False, indent=1)
-                os.replace(tmp, path)
+            # Empty snapshots retract votes already imported by a previous issue.
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
             self.reply(200, {"ok": True})
         except (ValueError, OSError) as e:
             self.reply(400, {"ok": False, "error": str(e)[:100]})

@@ -1,6 +1,6 @@
 interface:
   display_name: "灵感日报"
-  short_description: "按你的记忆挑最近有意思的项目，三档分好做成日报"
+  short_description: "每天试一个新方法，发现跨领域项目，点词条复制 AI 需求"
   default_prompt: "使用 $inspiration-daily 生成今天的灵感日报。"
 policy:
   allow_implicit_invocation: true
